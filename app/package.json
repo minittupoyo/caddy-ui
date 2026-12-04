@@ -11,7 +11,7 @@
     "@fontsource-variable/noto-sans-jp": "^5.3.1",
     "@tabler/core": "^1.8.1",
     "@tabler/icons-webfont": "^3.55.0",
-    "bcryptjs": "^2.4.3",
+    "bcryptjs": "^3.0.3",
     "express": "^4.21.0"
   }
 }
