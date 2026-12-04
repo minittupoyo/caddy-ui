@@ -298,6 +298,11 @@ if (process.env.TRUST_PROXY) {
   app.set('trust proxy', /^\d+$/.test(v) ? Number(v) : v);
 }
 app.use(express.json({ limit: '100kb' }));
+// Express 5は本文が無い場合にreq.bodyがundefinedになる
+app.use((req, res, next) => {
+  req.body ??= {};
+  next();
+});
 
 const CSP = [
   "default-src 'none'",
