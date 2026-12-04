@@ -1,93 +1,44 @@
 # Caddy UI
 
-Nginx Proxy Manager風のCaddy管理画面です。設定はCaddyのAdmin API(JSON)経由で反映します。
+Nginx Proxy Manager風のCaddy管理画面。Dockerで動作し、DNSチャレンジに対応します。
 
 ## 起動
 
 ```sh
-docker compose up -d --build
+docker compose up -d --build            # ソースからビルド
+docker compose pull && docker compose up -d   # 公開イメージ(GHCR)を使う
 ```
 
-http://localhost:81 を開き、初回に管理者アカウントを作成します(セットアップトークンは `docker compose logs ui` に出力されます)。
+http://localhost:81 を開きます。初回セットアップのトークンは `docker compose logs ui` に出力されます。
 
-### 事前ビルド済みイメージ (Raspberry Piなど)
+イメージは `linux/amd64`、`linux/arm64`、`linux/arm/v7`(Raspberry Pi)に対応しています。
 
-GitHub ActionsがGHCRに、複数CPU向けのイメージを公開します。`xcaddy`のビルドが不要なので、Raspberry Piでも数十秒で起動できます。
+## 機能
 
-| 環境 | プラットフォーム |
-|---|---|
-| PC / サーバー | `linux/amd64` |
-| Raspberry Pi 3/4/5 (64bit OS) | `linux/arm64` |
-| Raspberry Pi (32bit OS) | `linux/arm/v7` |
-
-```sh
-docker compose pull
-docker compose up -d
-```
-
-イメージ名は `UI_IMAGE` / `CADDY_IMAGE` で変更できます(既定は `ghcr.io/minittupoyo/caddy-ui` と `ghcr.io/minittupoyo/caddy-ui-caddy`の`latest`)。タグは `latest`(main)、`vX.Y.Z`(リリース)、`sha-<commit>`です。
-
-> 初回公開後、GitHubのパッケージ設定(Package settings → Change visibility)でPublicにすると、認証なしでpullできます。
-
-### 自分でマルチアーキテクチャをビルド
-
-Dockerfileはターゲット側のCPUで`RUN`を実行しないため、QEMUなしでクロスビルドできます。
-
-```sh
-docker buildx build --platform linux/amd64,linux/arm64,linux/arm/v7 -t <registry>/caddy-ui:latest --push app
-docker buildx build --platform linux/amd64,linux/arm64,linux/arm/v7 -t <registry>/caddy-ui-caddy:latest --push caddy
-```
-
-## 機能 (UIはTabler使用)
-
-- プロキシホスト(Basic認証、https転送先、証明書検証スキップ)
-- リダイレクトホスト(301/302/307/308)
+- プロキシホスト(Basic認証、https転送先)、リダイレクトホスト
 - SSL: 自動(HTTPチャレンジ) / DNSチャレンジ(ワイルドカード対応) / HTTPのみ
-- DNSプロバイダ: Cloudflare, Route 53, DigitalOcean, DuckDNS, GoDaddy, Porkbun, Vultr
+- DNSプロバイダ: Cloudflare、Route 53、DigitalOcean、DuckDNS、GoDaddy、Porkbun、Vultr
+- 日本語/英語
 
-## 多言語対応
+## 環境変数
 
-初回はブラウザの言語設定に従い、ナビバー(ログイン画面は右上)のセレクタで切り替えられます。
-
-- 翻訳ファイルは `app/public/locales/<code>.json` (フラットなキー/値)。`en.json` がソースで、`ja.json` などが翻訳です
-- `locales/` に `<code>.json` を置くと、言語セレクタに自動で追加されます (`lang.name` が表示名)
-- サーバーのエラーはメッセージではなくキー(`err.*`)で返し、クライアントが翻訳します
-- 未翻訳のキーは英語にフォールバックします
-
-### Crowdin
-
-`crowdin.yml` と `.github/workflows/crowdin.yml` で連携します。
-
-1. Crowdinでプロジェクトを作成し、ソース言語を English にします
-2. GitHubのリポジトリに Secrets `CROWDIN_PROJECT_ID` と `CROWDIN_PERSONAL_TOKEN` を登録します
-3. 初回のみ、既存の日本語訳を取り込みます
-
-   ```sh
-   export CROWDIN_PROJECT_ID=... CROWDIN_PERSONAL_TOKEN=...
-   crowdin upload sources && crowdin upload translations -l ja
-   ```
-
-以降は `en.json` を変更して `main` に入ると、ソースがCrowdinへ送られます。翻訳は週次(または手動実行)で取得され、PR(`l10n_crowdin`ブランチ)になります。キーを追加するときは `en.json` にだけ追加してください。
-
-## DNSプロバイダの追加
-
-1. `caddy/Dockerfile` の `xcaddy build` に `--with github.com/caddy-dns/<name>` を追加
-2. `app/caddy-config.js` の `PROVIDER_TYPES` にフィールド定義(ラベルは英語)を追加
-3. 英語以外のラベルが必要なら `en.json` に `field.<provider>.<key>` を追加
+| 変数 | 説明 |
+|---|---|
+| `UI_BIND` | 管理画面の公開アドレス。LAN内に限定するなら `127.0.0.1` など |
+| `COOKIE_SECURE` | HTTPSで公開する場合に `true` |
+| `TRUST_PROXY` | リバースプロキシ配下の場合に設定(例: `1`) |
+| `SETUP_TOKEN` | 初回セットアップのトークンを固定 |
+| `DB_ENCRYPTION_KEY` | DNS認証情報の暗号鍵(未設定なら `secret.key` を自動生成) |
+| `UI_IMAGE` / `CADDY_IMAGE` | 使用するイメージ |
 
 ## セキュリティ
 
-- 管理画面のセッションはサーバー側で管理します。ログアウト、パスワード変更(他の端末)で失効し、Cookieは`HttpOnly`/`SameSite=Strict`(HTTPS時は`__Host-`/`Secure`)です
-- 初回セットアップには、`docker compose logs ui` に出力される**セットアップトークン**が必要です(最初にアクセスした人が管理者になるのを防ぎます)。`SETUP_TOKEN`で固定することもできます
-- ログインはIP単位とアカウント単位で試行回数を制限します。リバースプロキシ配下では`TRUST_PROXY`を設定してください
-- DNSの認証情報は`db.json`にAES-256-GCMで暗号化して保存し、鍵は同じボリュームの`secret.key`(または`DB_ENCRYPTION_KEY`)です。バックアップには`db.json`と`secret.key`の両方が必要です
-- CSP、`X-Frame-Options`、同一オリジン検証などのヘッダーを付与し、APIのレスポンスはキャッシュさせません
-- コンテナは、UIが非root・読み取り専用ルート・不要なケーパビリティなし、Caddyは`NET_BIND_SERVICE`のみで動作します
-- Caddyの管理API(2019)は内部ネットワークにのみ公開します
-- 管理画面を自分のLANだけに閉じるには、`UI_BIND=127.0.0.1`(または固定IP)を設定します
+- DNS認証情報は暗号化して保存します。バックアップは `db.json` と `secret.key` の両方が必要です
+- 初回セットアップのトークン、ログイン試行制限、サーバー側セッション(ログアウトで失効)
+- Caddyの管理API(2019)は内部ネットワークのみに公開します
 
-## 注意
+## 開発
 
-- Caddy Admin API(2019)はcompose内部ネットワークのみで公開し、ホストには公開していません
-- UIをHTTPSで公開する場合は `COOKIE_SECURE=true` に設定してください
-- 管理画面(81番)は外部に直接公開せず、必要ならCaddy経由でBasic認証やIP制限をかけてください
+- 翻訳: `app/public/locales/<code>.json`。`en.json` がソースで、Crowdinと同期します。キーは `en.json` にだけ追加します
+- Crowdin: Secrets に `CROWDIN_PROJECT_ID` と `CROWDIN_PERSONAL_TOKEN` を登録します
+- DNSプロバイダの追加: `caddy/Dockerfile` に `--with github.com/caddy-dns/<name>` を追加し、`app/caddy-config.js` の `PROVIDER_TYPES` に定義を追加します
