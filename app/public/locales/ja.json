@@ -118,5 +118,16 @@
   "auth.setupToken": "セットアップトークン",
   "auth.setupTokenHint": "サーバーのログに出力されています。docker compose logs ui で確認してください",
   "err.setupTokenInvalid": "セットアップトークンが違います",
-  "err.forbiddenOrigin": "許可されていないリクエスト元です"
+  "err.forbiddenOrigin": "許可されていないリクエスト元です",
+  "proxy.advanced": "詳細設定 (Caddyfile)",
+  "proxy.advSite": "サイトのディレクティブ",
+  "proxy.advSiteHint": "サイトブロック内に置かれます(例: header、encode、request_body)",
+  "proxy.advProxy": "リバースプロキシのオプション",
+  "proxy.advProxyHint": "reverse_proxyブロックの中身(例: header_up、header_down、transport、lb_policy)",
+  "proxy.badgeAdvanced": "詳細設定",
+  "err.advTooLong": "詳細設定が長すぎます",
+  "err.caddyfileInvalid": "Caddyfileが不正です: {detail}",
+  "err.caddyfileForbidden": "importと、env/file/systemのプレースホルダは使用できません",
+  "err.caddyfileHandlerDenied": "ハンドラー\"{handler}\"は使用できません",
+  "err.caddyfileUnsupported": "未対応のCaddyfile構造です。この1サイトのディレクティブのみ記述してください"
 }

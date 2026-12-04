@@ -38,7 +38,7 @@ export const PROVIDER_TYPES = {
 
 const STAGING_CA = 'https://acme-staging-v02.api.letsencrypt.org/directory';
 
-export function buildConfig(db, adminUrl) {
+export function buildConfig(db, adminUrl, adapted = new Map()) {
   const adminHost = new URL(adminUrl).host;
   const routes = [];
   const skip = [];
@@ -63,11 +63,15 @@ export function buildConfig(db, adminUrl) {
         providers: { http_basic: { accounts: [{ username: h.authUser, password: h.authHash }] } },
       });
     }
-    const rp = { handler: 'reverse_proxy', upstreams: [{ dial: `${h.forwardHost}:${h.forwardPort}` }] };
-    if (h.scheme === 'https') {
-      rp.transport = { protocol: 'http', tls: h.skipVerify ? { insecure_skip_verify: true } : {} };
+    if (adapted.has(h.id)) {
+      handle.push(...adapted.get(h.id));
+    } else {
+      const rp = { handler: 'reverse_proxy', upstreams: [{ dial: `${h.forwardHost}:${h.forwardPort}` }] };
+      if (h.scheme === 'https') {
+        rp.transport = { protocol: 'http', tls: h.skipVerify ? { insecure_skip_verify: true } : {} };
+      }
+      handle.push(rp);
     }
-    handle.push(rp);
     addRoute(h, handle);
   }
 

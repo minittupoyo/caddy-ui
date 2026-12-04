@@ -235,6 +235,11 @@ function proxy(el) {
       <hr>${tlsFields(h)}<hr>
       ${field(t('proxy.authUser'), text('authUser', h.authUser, 'autocomplete="off"'))}
       ${field(t('proxy.authPassword'), `<input type="password" name="authPassword" class="form-control" autocomplete="new-password" placeholder="${h.hasAuth ? esc(t('proxy.keepBlank')) : ''}">`)}
+      <details class="mb-3"${h.advSite || h.advProxy ? ' open' : ''}>
+        <summary class="mb-2">${t('proxy.advanced')}</summary>
+        ${field(t('proxy.advSite'), `<textarea name="advSite" class="form-control font-monospace" rows="3" spellcheck="false" placeholder="header X-Frame-Options DENY">${esc(h.advSite)}</textarea>`, t('proxy.advSiteHint'))}
+        ${field(t('proxy.advProxy'), `<textarea name="advProxy" class="form-control font-monospace" rows="4" spellcheck="false" placeholder="header_up Host {upstream_hostport}">${esc(h.advProxy)}</textarea>`, t('proxy.advProxyHint'))}
+      </details>
       ${check('enabled', h.enabled !== false, t('common.enabled'))}`,
       (f) => run(api(h.id ? 'PUT' : 'POST', `/api/proxy-hosts${h.id ? '/' + h.id : ''}`, formBody(f)), 'msg.saved'));
     bindTls(form);
@@ -242,7 +247,7 @@ function proxy(el) {
   listPage(el, {
     title: t('nav.proxy'), addLabel: t('proxy.add'), items: S.state.proxyHosts,
     head: [t('col.domains'), t('col.destination'), t('col.ssl'), t('col.auth'), t('col.enabled')],
-    row: (h) => `<td>${domainsCell(h)}</td><td class="text-secondary">${esc(h.scheme)}://${esc(h.forwardHost)}:${h.forwardPort}</td><td>${tlsBadge(h)}</td><td>${h.hasAuth ? '<span class="badge bg-blue-lt">Basic</span>' : '<span class="text-secondary">-</span>'}</td><td>${toggle(h.enabled, h.id)}</td>`,
+    row: (h) => `<td>${domainsCell(h)}</td><td class="text-secondary">${esc(h.scheme)}://${esc(h.forwardHost)}:${h.forwardPort}</td><td>${tlsBadge(h)}</td><td>${h.hasAuth ? '<span class="badge bg-blue-lt">Basic</span>' : ''}${h.advSite || h.advProxy ? ` <span class="badge bg-purple-lt">${t('proxy.badgeAdvanced')}</span>` : ''}${h.hasAuth || h.advSite || h.advProxy ? '' : '<span class="text-secondary">-</span>'}</td><td>${toggle(h.enabled, h.id)}</td>`,
     onAdd: () => edit(), onEdit: edit, endpoint: '/api/proxy-hosts', label: (h) => h.domains[0],
   });
 }

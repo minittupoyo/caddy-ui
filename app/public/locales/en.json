@@ -118,5 +118,16 @@
   "auth.setupToken": "Setup token",
   "auth.setupTokenHint": "Printed in the server log. Run: docker compose logs ui",
   "err.setupTokenInvalid": "Invalid setup token",
-  "err.forbiddenOrigin": "Request origin is not allowed"
+  "err.forbiddenOrigin": "Request origin is not allowed",
+  "proxy.advanced": "Advanced (Caddyfile)",
+  "proxy.advSite": "Site directives",
+  "proxy.advSiteHint": "Placed inside the site block, e.g. header, encode, request_body",
+  "proxy.advProxy": "Reverse proxy options",
+  "proxy.advProxyHint": "Contents of the reverse_proxy block, e.g. header_up, header_down, transport, lb_policy",
+  "proxy.badgeAdvanced": "Advanced",
+  "err.advTooLong": "The advanced settings are too long",
+  "err.caddyfileInvalid": "Invalid Caddyfile: {detail}",
+  "err.caddyfileForbidden": "import and the env/file/system placeholders are not allowed",
+  "err.caddyfileHandlerDenied": "The handler \"{handler}\" is not allowed",
+  "err.caddyfileUnsupported": "Unsupported Caddyfile structure: use only directives for this single site"
 }

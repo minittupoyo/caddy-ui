@@ -16,6 +16,7 @@ http://localhost:81 を開きます。初回セットアップのトークンは
 ## 機能
 
 - プロキシホスト(Basic認証、https転送先)、リダイレクトホスト
+- 詳細設定: プロキシホストごとにCaddyfile(`header_up`、`transport`など)を記述可能。`file_server`、`import`、`{env.*}`などは拒否します
 - SSL: 自動(HTTPチャレンジ) / DNSチャレンジ(ワイルドカード対応) / HTTPのみ
 - DNSプロバイダ: Cloudflare、Route 53、DigitalOcean、DuckDNS、GoDaddy、Porkbun、Vultr
 - 日本語/英語

@@ -65,6 +65,10 @@ let db = fs.existsSync(DB_FILE)
 let sessions = db.sessions ?? {};
 delete db.sessions;
 delete db.secret;
+for (const h of db.proxyHosts) {
+  h.advSite ??= '';
+  h.advProxy ??= '';
+}
 
 try {
   db.providers = db.providers.map((p) => mapCreds(p, decrypt));
@@ -88,13 +92,87 @@ if (SETUP_TOKEN) console.log(`Setup token: ${SETUP_TOKEN}`);
 // ---- caddy ----
 const caddyStatus = { ok: false, error: 'caddy.notApplied', params: {} };
 
+const MAX_ADV = 10000;
+const ALLOWED_HANDLERS = new Set(['reverse_proxy', 'headers', 'encode', 'request_body', 'rewrite', 'static_response', 'subroute', 'vars', 'map', 'error', 'authentication']);
+const FORBIDDEN_TEXT = /^\s*import\b|\{\$|\{(env|file|system)\./im;
+
+function checkAdvText(text) {
+  if (text.length > MAX_ADV) throw bad('err.advTooLong');
+  if (FORBIDDEN_TEXT.test(text)) throw bad('err.caddyfileForbidden');
+  return text;
+}
+
+// 生成したCaddyfile上の行番号を、入力欄ごとの行番号に直す
+function locateError(msg, siteLines, proxyLines) {
+  return msg.replace(/Caddyfile:(\d+)/, (_, n) => {
+    const line = Number(n);
+    if (line >= 2 && line < 2 + siteLines) return `site:${line - 1}`;
+    if (line >= 3 + siteLines && line < 3 + siteLines + proxyLines) return `proxy:${line - 2 - siteLines}`;
+    return 'Caddyfile';
+  });
+}
+
+const walk = (node, fn) => {
+  if (Array.isArray(node)) node.forEach((n) => walk(n, fn));
+  else if (node && typeof node === 'object') {
+    fn(node);
+    Object.values(node).forEach((n) => walk(n, fn));
+  }
+};
+
+// 詳細設定(Caddyfile)をCaddyのadapterでJSONハンドラーに変換する
+async function adaptHost(h) {
+  const siteLines = h.advSite.split('\n').length;
+  const proxyLines = h.advProxy.split('\n').length;
+  const src = `:80 {\n${h.advSite}\nreverse_proxy ${h.scheme}://${h.forwardHost}:${h.forwardPort} {\n${h.advProxy}\n}\n}\n`;
+  const res = await fetch(`${CADDY_ADMIN}/adapt`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/caddyfile', Origin: CADDY_ADMIN },
+    body: src,
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) {
+    const detail = (await res.json().catch(() => ({}))).error ?? res.statusText;
+    throw bad('err.caddyfileInvalid', { detail: locateError(detail.replace(/^adapting config using caddyfile adapter: /, ''), siteLines, proxyLines) });
+  }
+  const { result } = await res.json();
+  const servers = Object.values(result.apps?.http?.servers ?? {});
+  const server = servers[0];
+  const extra = server ? Object.keys(server).filter((k) => !['listen', 'routes'].includes(k)) : [];
+  if (servers.length !== 1 || Object.keys(result.apps).length !== 1 || extra.length || server.routes?.length !== 1) {
+    throw bad('err.caddyfileUnsupported');
+  }
+  const handlers = server.routes[0].handle;
+  walk(handlers, (o) => {
+    if (typeof o.handler === 'string' && !ALLOWED_HANDLERS.has(o.handler)) throw bad('err.caddyfileHandlerDenied', { handler: o.handler });
+  });
+  if (FORBIDDEN_TEXT.test(JSON.stringify(handlers))) throw bad('err.caddyfileForbidden');
+  if (h.skipVerify && h.scheme === 'https') {
+    walk(handlers, (o) => {
+      if (o.handler !== 'reverse_proxy') return;
+      o.transport = { protocol: 'http', ...o.transport, tls: { ...o.transport?.tls, insecure_skip_verify: true } };
+    });
+  }
+  return handlers;
+}
+
 async function applyConfig() {
+  let config;
+  try {
+    const advanced = db.proxyHosts.filter((h) => h.advSite || h.advProxy);
+    const adapted = new Map(await Promise.all(advanced.map(async (h) => [h.id, await adaptHost(h)])));
+    config = buildConfig(db, CADDY_ADMIN, adapted);
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
+    Object.assign(caddyStatus, { ok: false, error: 'caddy.unreachable', params: { detail: e.message } });
+    return;
+  }
   let res;
   try {
     res = await fetch(`${CADDY_ADMIN}/load`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Origin: CADDY_ADMIN },
-      body: JSON.stringify(buildConfig(db, CADDY_ADMIN)),
+      body: JSON.stringify(config),
       signal: AbortSignal.timeout(15000),
     });
   } catch (e) {
@@ -234,6 +312,8 @@ function parseProxyHost(body, existing) {
     forwardHost,
     forwardPort,
     skipVerify: !!body.skipVerify,
+    advSite: checkAdvText(String(body.advSite ?? '').trim()),
+    advProxy: checkAdvText(String(body.advProxy ?? '').trim()),
     authUser: authUser || null,
     authHash,
     ...parseTls(body, domains),
@@ -543,6 +623,7 @@ app.use('/api', (err, req, res, next) => {
       await applyConfig();
     } catch (e) {
       console.error(e.message);
+      Object.assign(caddyStatus, { ok: false, error: e.message, params: e.params ?? {} });
     }
     if (caddyStatus.ok) return console.log('Caddy config applied');
     await new Promise((r) => setTimeout(r, 2000));
