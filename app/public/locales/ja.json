@@ -114,5 +114,9 @@
   "err.currentPasswordWrong": "現在のパスワードが違います",
   "err.newPasswordShort": "新しいパスワードは8文字以上にしてください",
   "err.badRequest": "リクエストが不正です",
-  "err.internal": "内部エラー"
+  "err.internal": "内部エラー",
+  "auth.setupToken": "セットアップトークン",
+  "auth.setupTokenHint": "サーバーのログに出力されています。docker compose logs ui で確認してください",
+  "err.setupTokenInvalid": "セットアップトークンが違います",
+  "err.forbiddenOrigin": "許可されていないリクエスト元です"
 }

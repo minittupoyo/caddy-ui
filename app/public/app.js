@@ -83,7 +83,8 @@ function authView(setup) {
       <div class="text-center mb-4"><h1 class="navbar-brand-autodark"><i class="ti ti-server-bolt me-2"></i>Caddy UI</h1></div>
       <form class="card card-md"><div class="card-body">
         <h2 class="card-title text-center mb-4">${setup ? t('auth.setupTitle') : t('auth.loginTitle')}</h2>
-        <div class="mb-3"><label class="form-label">${t('field.email')}</label><input type="email" name="email" class="form-control" required autofocus></div>
+        ${setup ? `<div class="mb-3"><label class="form-label">${t('auth.setupToken')}</label><input type="text" name="setupToken" class="form-control" required autocomplete="off" autofocus><small class="form-hint">${t('auth.setupTokenHint')}</small></div>` : ''}
+        <div class="mb-3"><label class="form-label">${t('field.email')}</label><input type="email" name="email" class="form-control" required ${setup ? '' : 'autofocus'}></div>
         <div class="mb-3"><label class="form-label">${setup ? t('field.passwordMin') : t('field.password')}</label><input type="password" name="password" class="form-control" required minlength="${setup ? 8 : 1}"></div>
         <button class="btn btn-primary w-100">${setup ? t('auth.create') : t('auth.login')}</button>
       </div></form>

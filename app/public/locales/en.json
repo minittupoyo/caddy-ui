@@ -114,5 +114,9 @@
   "err.currentPasswordWrong": "Current password is incorrect",
   "err.newPasswordShort": "The new password must be at least 8 characters",
   "err.badRequest": "Bad request",
-  "err.internal": "Internal error"
+  "err.internal": "Internal error",
+  "auth.setupToken": "Setup token",
+  "auth.setupTokenHint": "Printed in the server log. Run: docker compose logs ui",
+  "err.setupTokenInvalid": "Invalid setup token",
+  "err.forbiddenOrigin": "Request origin is not allowed"
 }

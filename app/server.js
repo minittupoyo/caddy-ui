@@ -24,24 +24,66 @@ class HttpError extends Error {
 const bad = (key, params) => new HttpError(400, key, params);
 
 // ---- storage ----
-fs.mkdirSync(DATA_DIR, { recursive: true });
+fs.mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+
+// DNS認証情報は保存時のみAES-256-GCMで暗号化する(鍵はdb.jsonとは別ファイル、またはDB_ENCRYPTION_KEY)
+const KEY_FILE = path.join(DATA_DIR, 'secret.key');
+function loadKey() {
+  if (process.env.DB_ENCRYPTION_KEY) return crypto.createHash('sha256').update(process.env.DB_ENCRYPTION_KEY).digest();
+  if (!fs.existsSync(KEY_FILE)) fs.writeFileSync(KEY_FILE, crypto.randomBytes(32).toString('hex'), { mode: 0o600 });
+  return Buffer.from(fs.readFileSync(KEY_FILE, 'utf8').trim(), 'hex');
+}
+const KEY = loadKey();
+const ENC_PREFIX = 'enc:v1:';
+
+function encrypt(plain) {
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', KEY, iv);
+  const ct = Buffer.concat([c.update(plain, 'utf8'), c.final()]);
+  return ENC_PREFIX + [iv, c.getAuthTag(), ct].map((b) => b.toString('base64')).join(':');
+}
+
+// 平文(旧形式)はそのまま返し、次回のsaveで暗号化される
+function decrypt(v) {
+  if (!v.startsWith(ENC_PREFIX)) return v;
+  const [iv, tag, ct] = v.slice(ENC_PREFIX.length).split(':').map((x) => Buffer.from(x, 'base64'));
+  const d = crypto.createDecipheriv('aes-256-gcm', KEY, iv);
+  d.setAuthTag(tag);
+  return Buffer.concat([d.update(ct), d.final()]).toString('utf8');
+}
+
+const mapCreds = (p, fn) => ({
+  ...p,
+  credentials: Object.fromEntries(Object.entries(p.credentials).map(([k, v]) => [k, fn(v)])),
+});
+
 let db = fs.existsSync(DB_FILE)
   ? JSON.parse(fs.readFileSync(DB_FILE, 'utf8'))
-  : {
-      secret: crypto.randomBytes(32).toString('hex'),
-      users: [],
-      settings: { acmeEmail: '', acmeStaging: false },
-      providers: [],
-      proxyHosts: [],
-      redirectHosts: [],
-    };
+  : { users: [], settings: { acmeEmail: '', acmeStaging: false }, providers: [], proxyHosts: [], redirectHosts: [] };
+
+// セッションはdbのロールバック対象外にするため別管理(sha256(sid)で保存)
+let sessions = db.sessions ?? {};
+delete db.sessions;
+delete db.secret;
+
+try {
+  db.providers = db.providers.map((p) => mapCreds(p, decrypt));
+} catch {
+  console.error('Failed to decrypt DNS credentials: check secret.key / DB_ENCRYPTION_KEY');
+  process.exit(1);
+}
 
 function save() {
+  const out = { ...db, providers: db.providers.map((p) => mapCreds(p, encrypt)), sessions };
   const tmp = `${DB_FILE}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(db, null, 2), { mode: 0o600 });
+  fs.writeFileSync(tmp, JSON.stringify(out, null, 2), { mode: 0o600 });
   fs.renameSync(tmp, DB_FILE);
 }
 save();
+
+// 初回セットアップは、ログに出力するトークンを知る人だけが実行できる
+const SETUP_TOKEN = db.users.length ? null : process.env.SETUP_TOKEN || crypto.randomBytes(18).toString('base64url');
+if (SETUP_TOKEN) console.log(`Setup token: ${SETUP_TOKEN}`);
 
 // ---- caddy ----
 const caddyStatus = { ok: false, error: 'caddy.notApplied', params: {} };
@@ -81,40 +123,63 @@ async function mutate(fn) {
 }
 
 // ---- auth ----
-const sign = (v) => crypto.createHmac('sha256', db.secret).update(v).digest('hex');
+const COOKIE_NAME = COOKIE_SECURE ? '__Host-sid' : 'sid';
+const hashSid = (sid) => crypto.createHash('sha256').update(sid).digest('hex');
 
-function makeSession(userId) {
-  const body = `${userId}.${Date.now() + SESSION_TTL}`;
-  return `${body}.${sign(body)}`;
+function createSession(userId) {
+  const now = Date.now();
+  for (const [h, s] of Object.entries(sessions)) if (s.exp < now) delete sessions[h];
+  const sid = crypto.randomBytes(32).toString('base64url');
+  sessions[hashSid(sid)] = { userId, exp: now + SESSION_TTL };
+  save();
+  return sid;
 }
 
 function readSession(req) {
-  const m = /(?:^|;\s*)sid=([^;]+)/.exec(req.headers.cookie || '');
+  const m = new RegExp(`(?:^|;\\s*)${COOKIE_NAME}=([^;]+)`).exec(req.headers.cookie || '');
   if (!m) return null;
-  const [userId, exp, mac] = m[1].split('.');
-  const expected = sign(`${userId}.${exp}`);
-  if (!mac || mac.length !== expected.length) return null;
-  if (!crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(expected))) return null;
-  if (Number(exp) < Date.now()) return null;
-  return db.users.find((u) => u.id === userId) ?? null;
+  const hash = hashSid(m[1]);
+  const s = sessions[hash];
+  if (!s || s.exp < Date.now()) return null;
+  const user = db.users.find((u) => u.id === s.userId);
+  return user ? { user, hash } : null;
 }
 
 function setCookie(res, value, maxAge) {
   res.setHeader(
     'Set-Cookie',
-    `sid=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${COOKIE_SECURE ? '; Secure' : ''}`,
+    `${COOKIE_NAME}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${COOKIE_SECURE ? '; Secure' : ''}`,
   );
 }
 
 const DUMMY_HASH = bcrypt.hashSync('dummy', 12);
-const fails = new Map();
-function checkRate(ip) {
-  const now = Date.now();
-  const list = (fails.get(ip) ?? []).filter((t) => now - t < 15 * 60 * 1000);
-  fails.set(ip, list);
-  if (list.length >= 10) throw new HttpError(429, 'err.tooManyAttempts');
-  return list;
+
+function limiter(max, windowMs) {
+  const hits = new Map();
+  const live = (key) => {
+    const now = Date.now();
+    const list = (hits.get(key) ?? []).filter((t) => now - t < windowMs);
+    list.length ? hits.set(key, list) : hits.delete(key);
+    return list;
+  };
+  setInterval(() => [...hits.keys()].forEach(live), windowMs).unref();
+  return {
+    check(key) {
+      if (live(key).length >= max) throw new HttpError(429, 'err.tooManyAttempts');
+    },
+    fail(key) {
+      const list = live(key);
+      list.push(Date.now());
+      hits.set(key, list);
+    },
+    reset: (key) => hits.delete(key),
+  };
 }
+const WINDOW = 15 * 60 * 1000;
+const loginByIp = limiter(10, WINDOW);
+const loginByUser = limiter(5, WINDOW);
+const setupByIp = limiter(10, WINDOW);
+const passwordByUser = limiter(5, WINDOW);
 
 // ---- validation ----
 const DOMAIN_RE = /^(\*\.)?([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
@@ -180,7 +245,9 @@ function parseRedirectHost(body, existing) {
   const domains = parseDomains(body.domains, id);
   let target;
   try {
-    target = new URL(String(body.target || '').trim());
+    const raw = String(body.target || '').trim();
+    if (/[{}]/.test(raw)) throw 0; // Caddyのプレースホルダ展開を防ぐ
+    target = new URL(raw);
     if (!['http:', 'https:'].includes(target.protocol)) throw 0;
   } catch {
     throw bad('err.redirectUrlInvalid');
@@ -226,10 +293,33 @@ const viewProvider = (p) => ({
 // ---- app ----
 const app = express();
 app.disable('x-powered-by');
+if (process.env.TRUST_PROXY) {
+  const v = process.env.TRUST_PROXY;
+  app.set('trust proxy', /^\d+$/.test(v) ? Number(v) : v);
+}
 app.use(express.json({ limit: '100kb' }));
+
+const CSP = [
+  "default-src 'none'",
+  "script-src 'self'",
+  "style-src 'self'",
+  "img-src 'self' data:",
+  "font-src 'self'",
+  "connect-src 'self'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'none'",
+].join('; ');
+
 app.use((req, res, next) => {
+  res.setHeader('Content-Security-Policy', CSP);
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+  res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  if (COOKIE_SECURE) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   next();
 });
 // 利用可能な言語一覧(locales/*.json から生成)
@@ -255,6 +345,24 @@ const wrap = (fn) => (req, res, next) => Promise.resolve(fn(req, res)).catch(nex
 const api = express.Router();
 app.use('/api', api);
 
+// 状態を変更するリクエストは同一オリジンのみ許可(SameSite=Strictの多重防御)
+api.use((req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!['GET', 'HEAD'].includes(req.method)) {
+    const site = req.headers['sec-fetch-site'];
+    let ok = !site || site === 'same-origin' || site === 'none';
+    if (ok && req.headers.origin) {
+      try {
+        ok = new URL(req.headers.origin).host === req.headers.host;
+      } catch {
+        ok = false;
+      }
+    }
+    if (!ok) return res.status(403).json({ error: 'err.forbiddenOrigin' });
+  }
+  next();
+});
+
 api.get('/status', (req, res) => {
   res.json({ setup: db.users.length === 0, authed: !!readSession(req) });
 });
@@ -263,12 +371,20 @@ api.post(
   '/setup',
   wrap(async (req, res) => {
     if (db.users.length) throw new HttpError(403, 'err.alreadySetup');
+    setupByIp.check(req.ip);
+    const given = Buffer.from(String(req.body.setupToken || ''));
+    const want = Buffer.from(SETUP_TOKEN);
+    if (given.length !== want.length || !crypto.timingSafeEqual(given, want)) {
+      setupByIp.fail(req.ip);
+      throw new HttpError(403, 'err.setupTokenInvalid');
+    }
     const { email, password } = req.body;
     if (!email || !password || String(password).length < 8) throw bad('err.setupInvalid');
-    const user = { id: crypto.randomUUID(), email: String(email).trim(), hash: await bcrypt.hash(String(password), 12) };
+    const hash = await bcrypt.hash(String(password), 12);
+    if (db.users.length) throw new HttpError(403, 'err.alreadySetup');
+    const user = { id: crypto.randomUUID(), email: String(email).trim(), hash };
     db.users.push(user);
-    save();
-    setCookie(res, makeSession(user.id), SESSION_TTL / 1000);
+    setCookie(res, createSession(user.id), SESSION_TTL / 1000);
     res.json({ ok: true });
   }),
 );
@@ -276,26 +392,39 @@ api.post(
 api.post(
   '/login',
   wrap(async (req, res) => {
-    const list = checkRate(req.ip);
-    const user = db.users.find((u) => u.email === String(req.body.email || '').trim());
+    const email = String(req.body.email || '').trim();
+    const userKey = email.toLowerCase();
+    loginByIp.check(req.ip);
+    loginByUser.check(userKey);
+    const user = db.users.find((u) => u.email === email);
     const ok = await bcrypt.compare(String(req.body.password || ''), user?.hash ?? DUMMY_HASH);
     if (!user || !ok) {
-      list.push(Date.now());
+      loginByIp.fail(req.ip);
+      loginByUser.fail(userKey);
+      console.warn(`Login failed from ${req.ip}`);
       throw new HttpError(401, 'err.badCredentials');
     }
-    setCookie(res, makeSession(user.id), SESSION_TTL / 1000);
+    loginByUser.reset(userKey);
+    setCookie(res, createSession(user.id), SESSION_TTL / 1000);
     res.json({ ok: true });
   }),
 );
 
 api.post('/logout', (req, res) => {
+  const s = readSession(req);
+  if (s) {
+    delete sessions[s.hash];
+    save();
+  }
   setCookie(res, '', 0);
   res.json({ ok: true });
 });
 
 api.use((req, res, next) => {
-  req.user = readSession(req);
-  if (!req.user) return res.status(401).json({ error: 'err.authRequired' });
+  const s = readSession(req);
+  if (!s) return res.status(401).json({ error: 'err.authRequired' });
+  req.user = s.user;
+  req.sidHash = s.hash;
   next();
 });
 
@@ -374,9 +503,15 @@ api.post(
   '/password',
   wrap(async (req, res) => {
     const { current, next } = req.body;
-    if (!(await bcrypt.compare(String(current || ''), req.user.hash))) throw bad('err.currentPasswordWrong');
+    passwordByUser.check(req.user.id);
+    if (!(await bcrypt.compare(String(current || ''), req.user.hash))) {
+      passwordByUser.fail(req.user.id);
+      throw bad('err.currentPasswordWrong');
+    }
     if (String(next || '').length < 8) throw bad('err.newPasswordShort');
     req.user.hash = await bcrypt.hash(String(next), 12);
+    // 他のセッションは失効させる
+    for (const [h, sess] of Object.entries(sessions)) if (sess.userId === req.user.id && h !== req.sidHash) delete sessions[h];
     save();
     res.json({ ok: true });
   }),

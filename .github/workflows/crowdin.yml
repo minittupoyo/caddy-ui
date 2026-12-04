@@ -9,6 +9,11 @@ on:
   schedule:
     - cron: "0 3 * * 1"
   workflow_dispatch:
+    inputs:
+      upload_translations:
+        description: "Import existing ja translations from the repository (first run / after adding keys to ja.json)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -19,6 +24,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      # リポジトリ側の日本語訳をCrowdinへ取り込む(手動実行時のみ)
+      - if: ${{ github.event_name == 'workflow_dispatch' && inputs.upload_translations }}
+        uses: crowdin/github-action@v2
+        with:
+          upload_sources: true
+          upload_translations: true
+          upload_language: ja
+          download_translations: false
+        env:
+          CROWDIN_PROJECT_ID: ${{ secrets.CROWDIN_PROJECT_ID }}
+          CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}
 
       # ソース(en.json)をCrowdinへ送信し、翻訳を取得してPRにする
       - uses: crowdin/github-action@v2

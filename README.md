@@ -47,9 +47,19 @@ http://localhost:81 を開き、初回に管理者アカウントを作成しま
 2. `app/caddy-config.js` の `PROVIDER_TYPES` にフィールド定義(ラベルは英語)を追加
 3. 英語以外のラベルが必要なら `en.json` に `field.<provider>.<key>` を追加
 
+## セキュリティ
+
+- 管理画面のセッションはサーバー側で管理します。ログアウト、パスワード変更(他の端末)で失効し、Cookieは`HttpOnly`/`SameSite=Strict`(HTTPS時は`__Host-`/`Secure`)です
+- 初回セットアップには、`docker compose logs ui` に出力される**セットアップトークン**が必要です(最初にアクセスした人が管理者になるのを防ぎます)。`SETUP_TOKEN`で固定することもできます
+- ログインはIP単位とアカウント単位で試行回数を制限します。リバースプロキシ配下では`TRUST_PROXY`を設定してください
+- DNSの認証情報は`db.json`にAES-256-GCMで暗号化して保存し、鍵は同じボリュームの`secret.key`(または`DB_ENCRYPTION_KEY`)です。バックアップには`db.json`と`secret.key`の両方が必要です
+- CSP、`X-Frame-Options`、同一オリジン検証などのヘッダーを付与し、APIのレスポンスはキャッシュさせません
+- コンテナは、UIが非root・読み取り専用ルート・不要なケーパビリティなし、Caddyは`NET_BIND_SERVICE`のみで動作します
+- Caddyの管理API(2019)は内部ネットワークにのみ公開します
+- 管理画面を自分のLANだけに閉じるには、`UI_BIND=127.0.0.1`(または固定IP)を設定します
+
 ## 注意
 
 - Caddy Admin API(2019)はcompose内部ネットワークのみで公開し、ホストには公開していません
-- DNSの認証情報は `ui_data` ボリューム内の `db.json` に平文で保存されます
 - UIをHTTPSで公開する場合は `COOKIE_SECURE=true` に設定してください
 - 管理画面(81番)は外部に直接公開せず、必要ならCaddy経由でBasic認証やIP制限をかけてください
