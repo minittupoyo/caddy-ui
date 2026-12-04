@@ -1,0 +1,32 @@
+:root {
+  --tblr-font-sans-serif: "Noto Sans JP Variable", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", "Meiryo", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --tblr-body-font-family: var(--tblr-font-sans-serif);
+}
+body { font-feature-settings: "palt"; -webkit-font-smoothing: antialiased; line-break: strict; overflow-wrap: anywhere; }
+.btn, .form-control, .form-select, .badge { font-family: inherit; }
+.navbar-brand, .page-title, .card-title, .modal-title { font-weight: 700; letter-spacing: .02em; }
+.form-label, .form-hint { line-height: 1.6; }
+.user-email { max-width: 220px; }
+
+#toast { position: fixed; right: 20px; bottom: 20px; z-index: 2000; display: flex; flex-direction: column; gap: 8px; max-width: min(420px, calc(100vw - 40px)); }
+#toast .alert { margin: 0; }
+
+/* モバイル: テーブルをカード表示に切り替え */
+@media (max-width: 767.98px) {
+  .page-body .container-xl { padding-inline: 12px; }
+  .table-stack thead { display: none; }
+  .table-stack, .table-stack tbody { display: block; }
+  .table-stack tr { display: block; padding: 12px 16px; border-bottom: 1px solid var(--tblr-border-color); }
+  .table-stack tr:last-child { border-bottom: 0; }
+  .card-table.table-stack tr > td:first-child, .card-table.table-stack tr > td:last-child, .card-table.table-stack td { padding-left: 0; padding-right: 0; }
+  .table-stack td { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; border: 0; text-align: right; }
+  .table-stack td::before { content: attr(data-label); color: var(--tblr-secondary); font-size: .8rem; flex: none; text-align: left; }
+  .table-stack td:first-child { flex-direction: column; align-items: flex-start; text-align: left; }
+  .table-stack td:first-child::before { margin-bottom: 2px; }
+  .table-stack td:last-child { justify-content: flex-end; padding-top: 10px; }
+  .table-stack td:last-child::before { content: none; }
+  .navbar .navbar-brand { margin-right: auto; }
+  .user-email { max-width: 100%; }
+  .card-footer { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+  .card-footer .btn { margin: 0 !important; }
+}
