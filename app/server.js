@@ -13,13 +13,15 @@ const CADDY_ADMIN = process.env.CADDY_ADMIN || 'http://caddy:2019';
 const COOKIE_SECURE = process.env.COOKIE_SECURE === 'true';
 const SESSION_TTL = 7 * 24 * 3600 * 1000;
 
+// messageはクライアントが翻訳するキー
 class HttpError extends Error {
-  constructor(status, message) {
-    super(message);
+  constructor(status, key, params = {}) {
+    super(key);
     this.status = status;
+    this.params = params;
   }
 }
-const bad = (m) => new HttpError(400, m);
+const bad = (key, params) => new HttpError(400, key, params);
 
 // ---- storage ----
 fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -42,7 +44,7 @@ function save() {
 save();
 
 // ---- caddy ----
-const caddyStatus = { ok: false, error: 'not applied yet' };
+const caddyStatus = { ok: false, error: 'caddy.notApplied', params: {} };
 
 async function applyConfig() {
   let res;
@@ -54,14 +56,14 @@ async function applyConfig() {
       signal: AbortSignal.timeout(15000),
     });
   } catch (e) {
-    Object.assign(caddyStatus, { ok: false, error: `Caddyに接続できません: ${e.message}` });
+    Object.assign(caddyStatus, { ok: false, error: 'caddy.unreachable', params: { detail: e.message } });
     return;
   }
   if (!res.ok) {
     const msg = (await res.text()).trim();
-    throw bad(`Caddyが設定を拒否しました: ${msg}`);
+    throw bad('err.caddyRejected', { detail: msg });
   }
-  Object.assign(caddyStatus, { ok: true, error: null });
+  Object.assign(caddyStatus, { ok: true, error: null, params: {} });
 }
 
 // Caddyが拒否した場合は変更を巻き戻す
@@ -110,7 +112,7 @@ function checkRate(ip) {
   const now = Date.now();
   const list = (fails.get(ip) ?? []).filter((t) => now - t < 15 * 60 * 1000);
   fails.set(ip, list);
-  if (list.length >= 10) throw new HttpError(429, 'ログイン試行が多すぎます。しばらくしてから再試行してください');
+  if (list.length >= 10) throw new HttpError(429, 'err.tooManyAttempts');
   return list;
 }
 
@@ -121,12 +123,12 @@ function parseDomains(v, selfId) {
   const list = (Array.isArray(v) ? v : String(v || '').split(/[\s,]+/))
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
-  if (!list.length) throw bad('ドメインを入力してください');
-  for (const d of list) if (!DOMAIN_RE.test(d)) throw bad(`無効なドメイン: ${d}`);
+  if (!list.length) throw bad('err.domainRequired');
+  for (const d of list) if (!DOMAIN_RE.test(d)) throw bad('err.domainInvalid', { domain: d });
   const used = new Set(
     [...db.proxyHosts, ...db.redirectHosts].filter((h) => h.id !== selfId).flatMap((h) => h.domains),
   );
-  for (const d of list) if (used.has(d)) throw bad(`ドメインは既に使用されています: ${d}`);
+  for (const d of list) if (used.has(d)) throw bad('err.domainInUse', { domain: d });
   return [...new Set(list)];
 }
 
@@ -135,9 +137,9 @@ function parseTls(body, domains) {
   let providerId = null;
   if (tls === 'dns') {
     providerId = body.providerId;
-    if (!db.providers.some((p) => p.id === providerId)) throw bad('DNSプロバイダを選択してください');
+    if (!db.providers.some((p) => p.id === providerId)) throw bad('err.providerRequired');
   } else if (domains.some((d) => d.startsWith('*.'))) {
-    throw bad('ワイルドカードドメインにはDNSチャレンジが必要です');
+    throw bad('err.wildcardNeedsDns');
   }
   return { tls, providerId };
 }
@@ -146,17 +148,17 @@ function parseProxyHost(body, existing) {
   const id = existing?.id ?? crypto.randomUUID();
   const domains = parseDomains(body.domains, id);
   const forwardHost = String(body.forwardHost || '').trim();
-  if (!/^[\w.-]+$/.test(forwardHost)) throw bad('転送先ホストが不正です');
+  if (!/^[\w.-]+$/.test(forwardHost)) throw bad('err.forwardHostInvalid');
   const forwardPort = Number(body.forwardPort);
-  if (!Number.isInteger(forwardPort) || forwardPort < 1 || forwardPort > 65535) throw bad('ポート番号が不正です');
+  if (!Number.isInteger(forwardPort) || forwardPort < 1 || forwardPort > 65535) throw bad('err.portInvalid');
 
   const authUser = String(body.authUser || '').trim();
   let authHash = null;
   if (authUser) {
-    if (/[:\s]/.test(authUser)) throw bad('認証ユーザー名に空白や:は使用できません');
+    if (/[:\s]/.test(authUser)) throw bad('err.authUserInvalid');
     if (body.authPassword) authHash = bcrypt.hashSync(String(body.authPassword), 10);
     else if (existing?.authHash) authHash = existing.authHash;
-    else throw bad('Basic認証のパスワードを入力してください');
+    else throw bad('err.authPasswordRequired');
   }
 
   return {
@@ -181,7 +183,7 @@ function parseRedirectHost(body, existing) {
     target = new URL(String(body.target || '').trim());
     if (!['http:', 'https:'].includes(target.protocol)) throw 0;
   } catch {
-    throw bad('リダイレクト先はhttp(s)のURLで指定してください');
+    throw bad('err.redirectUrlInvalid');
   }
   const code = [301, 302, 307, 308].includes(Number(body.code)) ? Number(body.code) : 301;
   return {
@@ -197,14 +199,14 @@ function parseRedirectHost(body, existing) {
 
 function parseProvider(body, existing) {
   const type = PROVIDER_TYPES[body.type];
-  if (!type) throw bad('未対応のプロバイダです');
+  if (!type) throw bad('err.providerTypeUnsupported');
   const name = String(body.name || '').trim();
-  if (!name) throw bad('名前を入力してください');
+  if (!name) throw bad('err.nameRequired');
   const credentials = {};
   for (const f of type.fields) {
     let v = String(body.credentials?.[f.key] ?? '').trim();
     if (!v && existing?.type === body.type) v = existing.credentials[f.key] ?? '';
-    if (!v && !f.optional) throw bad(`${f.label}を入力してください`);
+    if (!v && !f.optional) throw bad('err.fieldRequired', { field: f.label });
     if (v) credentials[f.key] = v;
   }
   return { id: existing?.id ?? crypto.randomUUID(), name, type: body.type, credentials };
@@ -230,6 +232,20 @@ app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   next();
 });
+// 利用可能な言語一覧(locales/*.json から生成)
+const LOCALES_DIR = path.join(__dirname, 'public/locales');
+app.get('/locales/index.json', (req, res) => {
+  const list = fs
+    .readdirSync(LOCALES_DIR)
+    .filter((f) => /^[\w-]+\.json$/.test(f))
+    .map((f) => {
+      const code = f.slice(0, -5);
+      const name = JSON.parse(fs.readFileSync(path.join(LOCALES_DIR, f), 'utf8'))['lang.name'] || code;
+      return { code, name };
+    })
+    .sort((a, b) => (a.code === 'en' ? -1 : b.code === 'en' ? 1 : a.code.localeCompare(b.code)));
+  res.json(list);
+});
 app.use('/vendor/tabler', express.static(path.join(__dirname, 'node_modules/@tabler/core/dist'), { index: false }));
 app.use('/vendor/icons', express.static(path.join(__dirname, 'node_modules/@tabler/icons-webfont/dist'), { index: false }));
 app.use('/vendor/font', express.static(path.join(__dirname, 'node_modules/@fontsource-variable/noto-sans-jp'), { index: false, maxAge: '30d' }));
@@ -246,9 +262,9 @@ api.get('/status', (req, res) => {
 api.post(
   '/setup',
   wrap(async (req, res) => {
-    if (db.users.length) throw new HttpError(403, '既にセットアップ済みです');
+    if (db.users.length) throw new HttpError(403, 'err.alreadySetup');
     const { email, password } = req.body;
-    if (!email || !password || String(password).length < 8) throw bad('メールアドレスと8文字以上のパスワードが必要です');
+    if (!email || !password || String(password).length < 8) throw bad('err.setupInvalid');
     const user = { id: crypto.randomUUID(), email: String(email).trim(), hash: await bcrypt.hash(String(password), 12) };
     db.users.push(user);
     save();
@@ -265,7 +281,7 @@ api.post(
     const ok = await bcrypt.compare(String(req.body.password || ''), user?.hash ?? DUMMY_HASH);
     if (!user || !ok) {
       list.push(Date.now());
-      throw new HttpError(401, 'メールアドレスまたはパスワードが違います');
+      throw new HttpError(401, 'err.badCredentials');
     }
     setCookie(res, makeSession(user.id), SESSION_TTL / 1000);
     res.json({ ok: true });
@@ -279,7 +295,7 @@ api.post('/logout', (req, res) => {
 
 api.use((req, res, next) => {
   req.user = readSession(req);
-  if (!req.user) return res.status(401).json({ error: '認証が必要です' });
+  if (!req.user) return res.status(401).json({ error: 'err.authRequired' });
   next();
 });
 
@@ -313,7 +329,7 @@ function crud(route, key, parse, view = (x) => x, guardDelete) {
     wrap(async (req, res) => {
       const item = await mutate(() => {
         const i = db[key].findIndex((x) => x.id === req.params.id);
-        if (i < 0) throw new HttpError(404, '見つかりません');
+        if (i < 0) throw new HttpError(404, 'err.notFound');
         db[key][i] = parse(req.body, db[key][i]);
         return db[key][i];
       });
@@ -326,7 +342,7 @@ function crud(route, key, parse, view = (x) => x, guardDelete) {
       await mutate(() => {
         guardDelete?.(req.params.id);
         const i = db[key].findIndex((x) => x.id === req.params.id);
-        if (i < 0) throw new HttpError(404, '見つかりません');
+        if (i < 0) throw new HttpError(404, 'err.notFound');
         db[key].splice(i, 1);
       });
       res.json({ ok: true });
@@ -338,7 +354,7 @@ crud('proxy-hosts', 'proxyHosts', parseProxyHost, viewProxy);
 crud('redirect-hosts', 'redirectHosts', parseRedirectHost);
 crud('providers', 'providers', parseProvider, viewProvider, (id) => {
   if ([...db.proxyHosts, ...db.redirectHosts].some((h) => h.providerId === id)) {
-    throw bad('このプロバイダを使用しているホストがあります');
+    throw bad('err.providerInUse');
   }
 });
 
@@ -346,7 +362,7 @@ api.put(
   '/settings',
   wrap(async (req, res) => {
     const email = String(req.body.acmeEmail || '').trim();
-    if (email && !/^[^@\s]+@[^@\s]+$/.test(email)) throw bad('メールアドレスが不正です');
+    if (email && !/^[^@\s]+@[^@\s]+$/.test(email)) throw bad('err.emailInvalid');
     await mutate(() => {
       db.settings = { acmeEmail: email, acmeStaging: !!req.body.acmeStaging };
     });
@@ -358,8 +374,8 @@ api.post(
   '/password',
   wrap(async (req, res) => {
     const { current, next } = req.body;
-    if (!(await bcrypt.compare(String(current || ''), req.user.hash))) throw bad('現在のパスワードが違います');
-    if (String(next || '').length < 8) throw bad('新しいパスワードは8文字以上にしてください');
+    if (!(await bcrypt.compare(String(current || ''), req.user.hash))) throw bad('err.currentPasswordWrong');
+    if (String(next || '').length < 8) throw bad('err.newPasswordShort');
     req.user.hash = await bcrypt.hash(String(next), 12);
     save();
     res.json({ ok: true });
@@ -376,7 +392,8 @@ api.post(
 
 app.use('/api', (err, req, res, next) => {
   if (!(err instanceof HttpError)) console.error(err);
-  res.status(err.status || 500).json({ error: err.status ? err.message : '内部エラー' });
+  if (err instanceof HttpError) return res.status(err.status).json({ error: err.message, params: err.params });
+  res.status(err.status || 500).json({ error: err.status ? 'err.badRequest' : 'err.internal' });
 });
 
 // 起動時にCaddyへ反映(Caddy起動待ちのためリトライ)

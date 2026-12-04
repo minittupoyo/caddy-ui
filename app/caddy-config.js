@@ -1,27 +1,27 @@
 export const PROVIDER_TYPES = {
   cloudflare: {
     label: 'Cloudflare',
-    fields: [{ key: 'api_token', label: 'APIトークン (Zone:DNS:Edit)', secret: true }],
+    fields: [{ key: 'api_token', label: 'API token', secret: true }],
   },
   route53: {
     label: 'AWS Route 53',
     fields: [
       { key: 'access_key_id', label: 'Access Key ID', secret: false },
       { key: 'secret_access_key', label: 'Secret Access Key', secret: true },
-      { key: 'region', label: 'リージョン (任意)', secret: false, optional: true },
+      { key: 'region', label: 'Region', secret: false, optional: true },
     ],
   },
   digitalocean: {
     label: 'DigitalOcean',
-    fields: [{ key: 'auth_token', label: 'APIトークン', secret: true }],
+    fields: [{ key: 'auth_token', label: 'API token', secret: true }],
   },
   duckdns: {
     label: 'DuckDNS',
-    fields: [{ key: 'api_token', label: 'トークン', secret: true }],
+    fields: [{ key: 'api_token', label: 'Token', secret: true }],
   },
   godaddy: {
     label: 'GoDaddy',
-    fields: [{ key: 'api_token', label: 'APIトークン (key:secret)', secret: true }],
+    fields: [{ key: 'api_token', label: 'API token', secret: true }],
   },
   porkbun: {
     label: 'Porkbun',
@@ -32,7 +32,7 @@ export const PROVIDER_TYPES = {
   },
   vultr: {
     label: 'Vultr',
-    fields: [{ key: 'api_token', label: 'APIトークン', secret: true }],
+    fields: [{ key: 'api_token', label: 'API token', secret: true }],
   },
 };
 
