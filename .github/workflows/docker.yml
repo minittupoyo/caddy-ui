@@ -48,7 +48,7 @@ jobs:
             type=sha
 
       # amd64: PC/サーバー, arm64: Raspberry Pi 3/4/5 (64bit OS), arm/v7: Raspberry Pi (32bit OS)
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.context }}
           platforms: linux/amd64,linux/arm64,linux/arm/v7
