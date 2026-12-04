@@ -27,7 +27,7 @@ jobs:
 
       # リポジトリ側の日本語訳をCrowdinへ取り込む(手動実行時のみ)
       - if: ${{ github.event_name == 'workflow_dispatch' && inputs.upload_translations }}
-        uses: crowdin/github-action@v2
+        uses: crowdin/github-action@v3
         with:
           upload_sources: true
           upload_translations: true
@@ -38,7 +38,7 @@ jobs:
           CROWDIN_PERSONAL_TOKEN: ${{ secrets.CROWDIN_PERSONAL_TOKEN }}
 
       # ソース(en.json)をCrowdinへ送信し、翻訳を取得してPRにする
-      - uses: crowdin/github-action@v2
+      - uses: crowdin/github-action@v3
         with:
           upload_sources: true
           download_translations: true
