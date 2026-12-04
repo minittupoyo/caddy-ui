@@ -6,6 +6,10 @@ updates:
   - package-ecosystem: docker
     directory: /app
     schedule: { interval: weekly }
+    ignore:
+      # arm/v7を含むLTSの22系に留める(奇数バージョンは非対応・短命)
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: docker
     directory: /caddy
     schedule: { interval: weekly }
