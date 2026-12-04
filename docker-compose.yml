@@ -1,5 +1,6 @@
 services:
   caddy:
+    image: ${CADDY_IMAGE:-ghcr.io/minittupoyo/caddy-ui-caddy:latest}
     build: ./caddy
     restart: unless-stopped
     ports:
@@ -16,6 +17,7 @@ services:
     networks: [internal]
 
   ui:
+    image: ${UI_IMAGE:-ghcr.io/minittupoyo/caddy-ui:latest}
     build: ./app
     restart: unless-stopped
     ports:

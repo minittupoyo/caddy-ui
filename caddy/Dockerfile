@@ -1,5 +1,9 @@
-FROM caddy:2-builder AS builder
-RUN xcaddy build \
+# xcaddyはビルド側のCPUでクロスコンパイルする(Raspberry Pi等でも事前ビルド済みを利用可能)
+FROM --platform=$BUILDPLATFORM caddy:2-builder AS builder
+ARG TARGETOS
+ARG TARGETARCH
+ARG TARGETVARIANT
+RUN GOOS=$TARGETOS GOARCH=$TARGETARCH GOARM=${TARGETVARIANT#v} xcaddy build \
     --with github.com/caddy-dns/cloudflare \
     --with github.com/caddy-dns/route53 \
     --with github.com/caddy-dns/digitalocean \

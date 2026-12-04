@@ -8,7 +8,35 @@ Nginx Proxy Manager風のCaddy管理画面です。設定はCaddyのAdmin API(JS
 docker compose up -d --build
 ```
 
-http://localhost:81 を開き、初回に管理者アカウントを作成します。
+http://localhost:81 を開き、初回に管理者アカウントを作成します(セットアップトークンは `docker compose logs ui` に出力されます)。
+
+### 事前ビルド済みイメージ (Raspberry Piなど)
+
+GitHub ActionsがGHCRに、複数CPU向けのイメージを公開します。`xcaddy`のビルドが不要なので、Raspberry Piでも数十秒で起動できます。
+
+| 環境 | プラットフォーム |
+|---|---|
+| PC / サーバー | `linux/amd64` |
+| Raspberry Pi 3/4/5 (64bit OS) | `linux/arm64` |
+| Raspberry Pi (32bit OS) | `linux/arm/v7` |
+
+```sh
+docker compose pull
+docker compose up -d
+```
+
+イメージ名は `UI_IMAGE` / `CADDY_IMAGE` で変更できます(既定は `ghcr.io/minittupoyo/caddy-ui` と `ghcr.io/minittupoyo/caddy-ui-caddy`の`latest`)。タグは `latest`(main)、`vX.Y.Z`(リリース)、`sha-<commit>`です。
+
+> 初回公開後、GitHubのパッケージ設定(Package settings → Change visibility)でPublicにすると、認証なしでpullできます。
+
+### 自分でマルチアーキテクチャをビルド
+
+Dockerfileはターゲット側のCPUで`RUN`を実行しないため、QEMUなしでクロスビルドできます。
+
+```sh
+docker buildx build --platform linux/amd64,linux/arm64,linux/arm/v7 -t <registry>/caddy-ui:latest --push app
+docker buildx build --platform linux/amd64,linux/arm64,linux/arm/v7 -t <registry>/caddy-ui-caddy:latest --push caddy
+```
 
 ## 機能 (UIはTabler使用)
 
