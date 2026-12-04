@@ -23,7 +23,7 @@ jobs:
   sync:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # リポジトリ側の日本語訳をCrowdinへ取り込む(手動実行時のみ)
       - if: ${{ github.event_name == 'workflow_dispatch' && inputs.upload_translations }}
