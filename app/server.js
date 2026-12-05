@@ -555,6 +555,27 @@ function crud(route, key, parse, view = (x) => x, guardDelete) {
       res.json(view(item));
     }),
   );
+  api.post(
+    `/${route}/bulk`,
+    wrap(async (req, res) => {
+      const { ids, action } = req.body;
+      if (!Array.isArray(ids) || !ids.length || !['enable', 'disable', 'delete'].includes(action)) throw bad('err.badRequest');
+      const set = new Set(ids.map(String));
+      const count = await mutate(() => {
+        const hit = db[key].filter((x) => set.has(x.id));
+        if (!hit.length) throw new HttpError(404, 'err.notFound');
+        if (action === 'delete') {
+          hit.forEach((x) => guardDelete?.(x.id));
+          db[key] = db[key].filter((x) => !set.has(x.id));
+        } else {
+          if (hit.some((x) => typeof x.enabled !== 'boolean')) throw bad('err.badRequest');
+          hit.forEach((x) => (x.enabled = action === 'enable'));
+        }
+        return hit.length;
+      });
+      res.json({ count });
+    }),
+  );
   api.delete(
     `/${route}/:id`,
     wrap(async (req, res) => {

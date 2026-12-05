@@ -21,8 +21,11 @@ body { font-feature-settings: "palt"; -webkit-font-smoothing: antialiased; line-
   .card-table.table-stack tr > td:first-child, .card-table.table-stack tr > td:last-child, .card-table.table-stack td { padding-left: 0; padding-right: 0; }
   .table-stack td { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; border: 0; text-align: right; }
   .table-stack td::before { content: attr(data-label); color: var(--tblr-secondary); font-size: .8rem; flex: none; text-align: left; }
-  .table-stack td:first-child { flex-direction: column; align-items: flex-start; text-align: left; }
-  .table-stack td:first-child::before { margin-bottom: 2px; }
+  .table-stack tr { position: relative; }
+  .table-stack td.td-select { position: absolute; top: 12px; right: 0; padding: 0; }
+  .table-stack td.td-select::before { content: none; }
+  .table-stack td.td-select + td { flex-direction: column; align-items: flex-start; text-align: left; }
+  .table-stack td.td-select + td::before { margin-bottom: 2px; }
   .table-stack td:last-child { justify-content: flex-end; padding-top: 10px; }
   .table-stack td:last-child::before { content: none; }
   .navbar .navbar-brand { margin-right: auto; }

@@ -149,5 +149,10 @@
   "import.unsupportedPort": "未対応のlistenアドレス: {port}",
   "msg.imported": "{n}件をインポートしました",
   "err.caddyfileEmpty": "Caddyfileを入力してください",
-  "import.unsupportedTls": "未対応のTLS設定(tlsディレクティブ、独自証明書、内部CA、auto_https offなど)"
+  "import.unsupportedTls": "未対応のTLS設定(tlsディレクティブ、独自証明書、内部CA、auto_https offなど)",
+  "bulk.selected": "{n}件を選択中",
+  "bulk.selectAll": "すべて選択",
+  "bulk.enable": "有効化",
+  "bulk.disable": "無効化",
+  "confirm.deleteMany": "{n}件を削除しますか?"
 }

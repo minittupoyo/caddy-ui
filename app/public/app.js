@@ -170,14 +170,15 @@ const tlsBadge = (h) => {
 const toggle = (checked, id) => `<label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" data-toggle="${id}" ${checked ? 'checked' : ''}></label>`;
 const domainsCell = (h) => h.domains.map((d) => `<div class="fw-bold">${esc(d)}</div>`).join('');
 
-function listPage(el, { title, addLabel, items, head, row, onAdd, onEdit, endpoint, label, importable }) {
+function listPage(el, { title, addLabel, items, head, row, onAdd, onEdit, endpoint, label, importable, canEnable }) {
   el.innerHTML = header(title, `${importable ? `<button class="btn me-2" id="import"><i class="ti ti-file-import me-1"></i>${t('import.button')}</button>` : ''}<button class="btn btn-primary" id="add"><i class="ti ti-plus me-1"></i>${addLabel}</button>`) + `
+    <div class="card d-none mb-3" id="bulk"><div class="card-body py-2 d-flex flex-wrap align-items-center gap-2"><span id="bulkCount" class="me-auto fw-bold"></span>${canEnable ? `<button class="btn btn-sm" data-bulk="enable"><i class="ti ti-player-play me-1"></i>${t('bulk.enable')}</button><button class="btn btn-sm" data-bulk="disable"><i class="ti ti-player-pause me-1"></i>${t('bulk.disable')}</button>` : ''}<button class="btn btn-sm btn-outline-danger" data-bulk="delete"><i class="ti ti-trash me-1"></i>${t('common.delete')}</button></div></div>
     <div class="card">${items.length
-      ? `<div class="table-responsive"><table class="table table-vcenter card-table table-stack"><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}<th class="w-1"></th></tr></thead><tbody>${items
-          .map((h) => `<tr>${row(h)}<td class="text-nowrap"><button class="btn btn-sm btn-icon" title="${t('common.edit')}" data-edit="${h.id}"><i class="ti ti-pencil"></i></button> <button class="btn btn-sm btn-icon btn-outline-danger" title="${t('common.delete')}" data-del="${h.id}"><i class="ti ti-trash"></i></button></td></tr>`)
+      ? `<div class="table-responsive"><table class="table table-vcenter card-table table-stack"><thead><tr><th class="w-1"><input class="form-check-input" type="checkbox" id="selAll" aria-label="${t('bulk.selectAll')}"></th>${head.map((h) => `<th>${h}</th>`).join('')}<th class="w-1"></th></tr></thead><tbody>${items
+          .map((h) => `<tr><td class="td-select"><input class="form-check-input" type="checkbox" data-sel="${h.id}"></td>${row(h)}<td class="text-nowrap"><button class="btn btn-sm btn-icon" title="${t('common.edit')}" data-edit="${h.id}"><i class="ti ti-pencil"></i></button> <button class="btn btn-sm btn-icon btn-outline-danger" title="${t('common.delete')}" data-del="${h.id}"><i class="ti ti-trash"></i></button></td></tr>`)
           .join('')}</tbody></table></div>`
       : `<div class="empty"><p class="empty-title">${t('common.empty')}</p></div>`}</div>`;
-  el.querySelectorAll('tbody tr').forEach((tr) => [...tr.children].forEach((td, i) => head[i] && td.setAttribute('data-label', head[i])));
+  el.querySelectorAll('tbody tr').forEach((tr) => [...tr.children].forEach((td, i) => head[i - 1] && td.setAttribute('data-label', head[i - 1])));
   $('#add').onclick = () => onAdd();
   if (importable) $('#import').onclick = importDialog;
   el.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => onEdit(items.find((x) => x.id === b.dataset.edit))));
@@ -185,6 +186,24 @@ function listPage(el, { title, addLabel, items, head, row, onAdd, onEdit, endpoi
     const h = items.find((x) => x.id === b.dataset.del);
     if (!(await confirmDialog(t('confirm.delete', { name: label(h) })))) return;
     try { await run(api('DELETE', `${endpoint}/${h.id}`), 'msg.deleted'); refresh(); } catch {}
+  }));
+  const boxes = [...el.querySelectorAll('[data-sel]')];
+  const selected = () => boxes.filter((b) => b.checked).map((b) => b.dataset.sel);
+  const syncBulk = () => {
+    const n = selected().length;
+    $('#bulk').classList.toggle('d-none', !n);
+    $('#bulkCount').textContent = t('bulk.selected', { n });
+    const all = $('#selAll');
+    if (all) { all.checked = n > 0 && n === boxes.length; all.indeterminate = n > 0 && n < boxes.length; }
+  };
+  boxes.forEach((b) => (b.onchange = syncBulk));
+  if ($('#selAll')) $('#selAll').onchange = (e) => { boxes.forEach((b) => (b.checked = e.target.checked)); syncBulk(); };
+  el.querySelectorAll('[data-bulk]').forEach((b) => (b.onclick = async () => {
+    const ids = selected();
+    const action = b.dataset.bulk;
+    if (action === 'delete' && !(await confirmDialog(t('confirm.deleteMany', { n: ids.length })))) return;
+    try { await run(api('POST', `${endpoint}/bulk`, { ids, action }), action === 'delete' ? 'msg.deleted' : 'msg.saved'); } catch {}
+    refresh();
   }));
   el.querySelectorAll('[data-toggle]').forEach((c) => (c.onchange = async () => {
     const h = items.find((x) => x.id === c.dataset.toggle);
@@ -299,7 +318,7 @@ function proxy(el) {
     title: t('nav.proxy'), addLabel: t('proxy.add'), items: S.state.proxyHosts,
     head: [t('col.domains'), t('col.destination'), t('col.ssl'), t('col.auth'), t('col.enabled')],
     row: (h) => `<td>${domainsCell(h)}</td><td class="text-secondary">${esc(h.scheme)}://${esc(h.forwardHost)}:${h.forwardPort}</td><td>${tlsBadge(h)}</td><td>${h.hasAuth ? '<span class="badge bg-blue-lt">Basic</span>' : ''}${h.advSite || h.advProxy ? ` <span class="badge bg-purple-lt">${t('proxy.badgeAdvanced')}</span>` : ''}${h.hasAuth || h.advSite || h.advProxy ? '' : '<span class="text-secondary">-</span>'}</td><td>${toggle(h.enabled, h.id)}</td>`,
-    onAdd: () => edit(), onEdit: edit, endpoint: '/api/proxy-hosts', label: (h) => h.domains[0], importable: true,
+    onAdd: () => edit(), onEdit: edit, endpoint: '/api/proxy-hosts', label: (h) => h.domains[0], importable: true, canEnable: true,
   });
 }
 
@@ -319,7 +338,7 @@ function redirect(el) {
     title: t('nav.redirect'), addLabel: t('redirect.add'), items: S.state.redirectHosts,
     head: [t('col.domains'), t('col.redirectTo'), t('col.ssl'), t('col.enabled')],
     row: (h) => `<td>${domainsCell(h)}</td><td class="text-secondary">${esc(h.target)} <span class="badge bg-secondary-lt">${h.code}</span></td><td>${tlsBadge(h)}</td><td>${toggle(h.enabled, h.id)}</td>`,
-    onAdd: () => edit(), onEdit: edit, endpoint: '/api/redirect-hosts', label: (h) => h.domains[0], importable: true,
+    onAdd: () => edit(), onEdit: edit, endpoint: '/api/redirect-hosts', label: (h) => h.domains[0], importable: true, canEnable: true,
   });
 }
 

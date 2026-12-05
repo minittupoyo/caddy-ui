@@ -149,5 +149,10 @@
   "import.unsupportedPort": "Unsupported listen address: {port}",
   "msg.imported": "Imported {n} host(s)",
   "err.caddyfileEmpty": "Enter a Caddyfile",
-  "import.unsupportedTls": "Unsupported TLS settings (tls directive, custom certificate, internal CA, auto_https off)"
+  "import.unsupportedTls": "Unsupported TLS settings (tls directive, custom certificate, internal CA, auto_https off)",
+  "bulk.selected": "{n} selected",
+  "bulk.selectAll": "Select all",
+  "bulk.enable": "Enable",
+  "bulk.disable": "Disable",
+  "confirm.deleteMany": "Delete {n} items?"
 }
