@@ -4,8 +4,8 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "start": "node server.js",
-    "test": "node --test"
+    "start": "bun server.js",
+    "test": "bun test"
   },
   "dependencies": {
     "@fontsource-variable/noto-sans-jp": "^5.3.1",

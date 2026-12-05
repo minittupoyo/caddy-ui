@@ -11,7 +11,7 @@ docker compose pull && docker compose up -d   # 公開イメージ(GHCR)を使�
 
 http://localhost:81 を開きます。初回セットアップのトークンは `docker compose logs ui` に出力されます。
 
-イメージは `linux/amd64`、`linux/arm64`、`linux/arm/v7`(Raspberry Pi)に対応しています。
+イメージは `linux/amd64`、`linux/arm64`(Raspberry Pi 64bit OS)に対応しています。ランタイムはBunのため32bit ARMは非対応です。
 
 ## 機能
 
