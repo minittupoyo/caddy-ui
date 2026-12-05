@@ -1,4 +1,4 @@
-// 辞書は /locales/<code>.json (en がCrowdinのソース)
+// 辞書は /locales/<code>.json (en がフォールバック)
 const MESSAGES = {};
 let LOCALES = [];
 let LANG = 'en';

@@ -40,6 +40,5 @@ http://localhost:81 を開きます。初回セットアップのトークンは
 
 ## 開発
 
-- 翻訳: `app/public/locales/<code>.json`。`en.json` がソースで、Crowdinと同期します。キーは `en.json` にだけ追加します
-- Crowdin: Secrets に `CROWDIN_PROJECT_ID` と `CROWDIN_PERSONAL_TOKEN` を登録します
+- 翻訳: `app/public/locales/<code>.json` を直接編集します。キーは全言語のファイルに追加します
 - DNSプロバイダの追加: `caddy/Dockerfile` に `--with github.com/caddy-dns/<name>` を追加し、`app/caddy-config.js` の `PROVIDER_TYPES` に定義を追加します
