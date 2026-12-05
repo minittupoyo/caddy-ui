@@ -24,6 +24,21 @@ function toast(msg, err) {
   setTimeout(() => el.remove(), err ? 6000 : 2500);
 }
 
+function confirmDialog(message, okLabel) {
+  return new Promise((resolve) => {
+    const el = document.createElement('div');
+    el.className = 'modal modal-blur fade';
+    el.tabIndex = -1;
+    el.innerHTML = `<div class="modal-dialog modal-sm modal-dialog-centered"><div class="modal-content"><div class="modal-body text-center py-4"><i class="ti ti-alert-triangle text-danger mb-2" style="font-size:2.5rem"></i><div>${esc(message)}</div></div><div class="modal-footer"><button type="button" class="btn me-auto" data-bs-dismiss="modal">${t('common.cancel')}</button><button type="button" class="btn btn-danger" data-ok>${esc(okLabel || t('common.delete'))}</button></div></div></div>`;
+    document.body.append(el);
+    const modal = new tabler.bootstrap.Modal(el);
+    let ok = false;
+    el.querySelector('[data-ok]').onclick = () => { ok = true; modal.hide(); };
+    el.addEventListener('hidden.bs.modal', () => { modal.dispose(); el.remove(); resolve(ok); });
+    modal.show();
+  });
+}
+
 const run = (p, okKey) => p.then((r) => (okKey && toast(t(okKey)), r)).catch((e) => (toast(e.message, true), Promise.reject(e)));
 
 // ---- language switcher ----
@@ -167,7 +182,7 @@ function listPage(el, { title, addLabel, items, head, row, onAdd, onEdit, endpoi
   el.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => onEdit(items.find((x) => x.id === b.dataset.edit))));
   el.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
     const h = items.find((x) => x.id === b.dataset.del);
-    if (!confirm(t('confirm.delete', { name: label(h) }))) return;
+    if (!(await confirmDialog(t('confirm.delete', { name: label(h) })))) return;
     try { await run(api('DELETE', `${endpoint}/${h.id}`), 'msg.deleted'); refresh(); } catch {}
   }));
   el.querySelectorAll('[data-toggle]').forEach((c) => (c.onchange = async () => {
