@@ -120,11 +120,8 @@ const walk = (node, fn) => {
   }
 };
 
-// 詳細設定(Caddyfile)をCaddyのadapterでJSONハンドラーに変換する
-async function adaptHost(h) {
-  const siteLines = h.advSite.split('\n').length;
-  const proxyLines = h.advProxy.split('\n').length;
-  const src = `:80 {\n${h.advSite}\nreverse_proxy ${h.scheme}://${h.forwardHost}:${h.forwardPort} {\n${h.advProxy}\n}\n}\n`;
+// CaddyのadapterでCaddyfileをJSONに変換する
+async function adaptCaddyfile(src, fmtDetail = (d) => d) {
   const res = await fetch(`${CADDY_ADMIN}/adapt`, {
     method: 'POST',
     headers: { 'Content-Type': 'text/caddyfile', Origin: CADDY_ADMIN },
@@ -133,9 +130,17 @@ async function adaptHost(h) {
   });
   if (!res.ok) {
     const detail = (await res.json().catch(() => ({}))).error ?? res.statusText;
-    throw bad('err.caddyfileInvalid', { detail: locateError(detail.replace(/^adapting config using caddyfile adapter: /, ''), siteLines, proxyLines) });
+    throw bad('err.caddyfileInvalid', { detail: fmtDetail(detail.replace(/^adapting config using caddyfile adapter: /, '')) });
   }
-  const { result } = await res.json();
+  return (await res.json()).result;
+}
+
+// 詳細設定(Caddyfile)をCaddyのadapterでJSONハンドラーに変換する
+async function adaptHost(h) {
+  const siteLines = h.advSite.split('\n').length;
+  const proxyLines = h.advProxy.split('\n').length;
+  const src = `:80 {\n${h.advSite}\nreverse_proxy ${h.scheme}://${h.forwardHost}:${h.forwardPort} {\n${h.advProxy}\n}\n}\n`;
+  const result = await adaptCaddyfile(src, (d) => locateError(d, siteLines, proxyLines));
   const servers = Object.values(result.apps?.http?.servers ?? {});
   const server = servers[0];
   const extra = server ? Object.keys(server).filter((k) => !['listen', 'routes'].includes(k)) : [];
@@ -571,6 +576,169 @@ crud('providers', 'providers', parseProvider, viewProvider, (id) => {
     throw bad('err.providerInUse');
   }
 });
+
+// ---- Caddyfile import ----
+const MAX_IMPORT = 100000;
+
+// 同じCaddyfile内で定義したスニペットのimportのみ許可し、ファイルのimportとenv系は拒否する
+function checkImportText(text) {
+  const snippets = new Set([...text.matchAll(/^\s*\(([^)\s]+)\)\s*\{/gm)].map((m) => m[1]));
+  const plain = text.replace(/^\s*import\b(.*)$/gim, (line, rest) => {
+    const name = rest.trim().split(/\s+/)[0].replace(/^["']|["']$/g, '');
+    if (!snippets.has(name)) throw bad('err.caddyfileForbidden');
+    return '';
+  });
+  if (FORBIDDEN_TEXT.test(plain)) throw bad('err.caddyfileForbidden');
+}
+const skipReason = (key, params = {}) => ({ key, params });
+
+// reverse_proxyのheaders(JSON)をheader_up/header_downに戻す。表現できなければnull
+function headersToCaddyfile(headers) {
+  if (!headers) return '';
+  const q = (v) => (/^[^\s"'\\`]+$/.test(v) ? v : `"${v.replace(/["\\]/g, '\\$&')}"`);
+  const lines = [];
+  for (const [side, dir] of [['request', 'header_up'], ['response', 'header_down']]) {
+    const { set = {}, add = {}, delete: del = [], ...other } = headers[side] ?? {};
+    if (Object.keys(other).length) return null;
+    for (const [k, vs] of Object.entries(set)) {
+      if (vs.length !== 1) return null;
+      lines.push(`${dir} ${q(k)} ${q(vs[0])}`);
+    }
+    for (const [k, vs] of Object.entries(add)) for (const v of vs) lines.push(`${dir} ${q('+' + k)} ${q(v)}`);
+    for (const k of del) lines.push(`${dir} ${q('-' + k)}`);
+  }
+  if (Object.keys(headers).some((k) => !['request', 'response'].includes(k)) || lines.some((l) => /[\r\n]/.test(l))) return null;
+  return lines.join('\n');
+}
+
+// adapt結果のrouteを、このUIで表現できる形(proxy/redirect)に変換する
+function routeToCandidate(route, tls) {
+  const hosts = route.match?.length === 1 && Object.keys(route.match[0]).join() === 'host' ? route.match[0].host : null;
+  if (!hosts) throw skipReason('import.unsupportedMatch');
+  let handlers = route.handle ?? [];
+  if (handlers.length === 1 && handlers[0].handler === 'subroute') {
+    const inner = handlers[0].routes ?? [];
+    if (inner.length !== 1 || inner[0].match) throw skipReason('import.unsupportedStructure');
+    handlers = inner[0].handle ?? [];
+  }
+  const names = (list) => [...new Set(list.map((o) => o.handler))].join(', ');
+  const base = { domains: hosts, tls };
+
+  let auth = null;
+  if (handlers[0]?.handler === 'authentication') {
+    const a = handlers[0];
+    const accounts = a.providers?.http_basic?.accounts ?? [];
+    const algo = a.providers?.http_basic?.hash?.algorithm ?? 'bcrypt';
+    if (Object.keys(a.providers ?? {}).join() !== 'http_basic' || accounts.length !== 1 || algo !== 'bcrypt' || !/^\$2[aby]\$/.test(accounts[0].password ?? '') || /[:\s]/.test(accounts[0].username ?? '') || !accounts[0].username) {
+      throw skipReason('import.unsupportedAuth');
+    }
+    auth = { authUser: accounts[0].username, authHash: accounts[0].password };
+    handlers = handlers.slice(1);
+  }
+  if (handlers.length !== 1) throw skipReason('import.unsupportedHandlers', { detail: names(handlers) || '-' });
+  const [h] = handlers;
+
+  if (h.handler === 'reverse_proxy') {
+    const { handler, upstreams, transport, headers, ...rest } = h;
+    const t = transport ?? {};
+    const advProxy = headersToCaddyfile(headers);
+    const tlsKeys = Object.keys(t.tls ?? {});
+    const ok = !Object.keys(rest).length && upstreams?.length === 1 && Object.keys(upstreams[0]).join() === 'dial' &&
+      (!transport || (Object.keys(t).every((k) => ['protocol', 'tls'].includes(k)) && (t.protocol ?? 'http') === 'http' && tlsKeys.every((k) => k === 'insecure_skip_verify')));
+    const m = ok && advProxy !== null && /^([\w.-]+):(\d+)$/.exec(upstreams[0].dial);
+    if (!m) throw skipReason('import.unsupportedProxy');
+    return { kind: 'proxy', body: { ...base, forwardHost: m[1], forwardPort: m[2], scheme: t.tls ? 'https' : 'http', skipVerify: !!t.tls?.insecure_skip_verify, advProxy }, auth };
+  }
+
+  if (h.handler === 'static_response' && !auth) {
+    const loc = h.headers?.Location;
+    const { handler, status_code, headers, ...rest } = h;
+    if (Object.keys(rest).length || Object.keys(headers ?? {}).join() !== 'Location' || loc?.length !== 1 || ![301, 302, 307, 308].includes(status_code)) {
+      throw skipReason('import.unsupportedHandlers', { detail: 'static_response' });
+    }
+    const preservePath = loc[0].endsWith('{http.request.uri}');
+    return { kind: 'redirect', body: { ...base, target: preservePath ? loc[0].slice(0, -'{http.request.uri}'.length) : loc[0], code: status_code, preservePath } };
+  }
+  throw skipReason('import.unsupportedHandlers', { detail: names(handlers) });
+}
+
+// 取り込むとTLSの挙動が変わってしまう設定(tlsディレクティブ、独自証明書、内部CAなど)があるか
+const INTERNAL_HOST = /^(\d+\.\d+\.\d+\.\d+|[^.]+|.*\.(local|localhost|internal|home\.arpa))$/;
+function hasTlsOverride(result, server, domains) {
+  const tls = result.apps?.tls;
+  if (tls?.certificates) return true;
+  if (server.automatic_https?.disable) return true;
+  if ((server.tls_connection_policies ?? []).some((p) => p.match?.sni?.some((d) => domains.includes(d)))) return true;
+  const policies = tls?.automation?.policies ?? [];
+  if (policies.some((p) => (p.subjects ? p.subjects.some((d) => domains.includes(d)) : p.issuers?.some((i) => i.module !== 'acme')))) return true;
+  return domains.some((d) => INTERNAL_HOST.test(d));
+}
+
+function candidatesFromAdapt(result) {
+  const candidates = [];
+  const skipped = [];
+  for (const server of Object.values(result.apps?.http?.servers ?? {})) {
+    const listen = server.listen ?? [];
+    const tls = listen.length === 1 && listen[0] === ':80' ? 'none' : listen.length === 1 && listen[0] === ':443' ? 'auto' : null;
+    for (const route of server.routes ?? []) {
+      const label = route.match?.[0]?.host?.join(', ') ?? '(no host)';
+      try {
+        if (!tls) throw skipReason('import.unsupportedPort', { port: listen.join(', ') });
+        const c = routeToCandidate(route, tls);
+        if (tls === 'auto' && hasTlsOverride(result, server, c.body.domains)) throw skipReason('import.unsupportedTls');
+        candidates.push({ label, ...c });
+      } catch (e) {
+        if (!e?.key) throw e;
+        skipped.push({ label, reason: e });
+      }
+    }
+  }
+  return { candidates, skipped };
+}
+
+// dbに直接追加する。呼び出し側でmutate()か巻き戻しを行うこと
+function addCandidates(candidates, skipped) {
+  const imported = [];
+  for (const c of candidates) {
+    try {
+      const it = c.kind === 'proxy' ? parseProxyHost(c.body, null) : parseRedirectHost(c.body, null);
+      if (c.auth) Object.assign(it, c.auth);
+      db[c.kind === 'proxy' ? 'proxyHosts' : 'redirectHosts'].push(it);
+      imported.push({ kind: c.kind, label: c.label });
+    } catch (e) {
+      if (!(e instanceof HttpError)) throw e;
+      skipped.push({ label: c.label, reason: skipReason(e.message, e.params) });
+    }
+  }
+  return imported;
+}
+
+api.post(
+  '/import/caddyfile',
+  wrap(async (req, res) => {
+    const text = String(req.body.text ?? '');
+    if (!text.trim()) throw bad('err.caddyfileEmpty');
+    if (text.length > MAX_IMPORT) throw bad('err.advTooLong');
+    checkImportText(text);
+    let result;
+    try {
+      result = await adaptCaddyfile(text);
+    } catch (e) {
+      if (e instanceof HttpError) throw e;
+      throw new HttpError(502, 'caddy.unreachable', { detail: e.message });
+    }
+    const { candidates, skipped } = candidatesFromAdapt(result);
+    let imported;
+    if (req.body.apply) {
+      imported = await mutate(() => addCandidates(candidates, skipped));
+    } else {
+      const snap = structuredClone(db);
+      imported = addCandidates(candidates, skipped);
+      db = snap;
+    }
+    res.json({ applied: !!req.body.apply, imported, skipped });
+  }),
+);
 
 api.put(
   '/settings',

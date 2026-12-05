@@ -73,7 +73,7 @@ function modal(title, html, onSubmit) {
       m.hide();
       await refresh();
     } catch (err) {
-      toast(err.message, true);
+      if (!err.silent) toast(err.message, true);
     }
   };
   m.show();
@@ -170,8 +170,8 @@ const tlsBadge = (h) => {
 const toggle = (checked, id) => `<label class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" data-toggle="${id}" ${checked ? 'checked' : ''}></label>`;
 const domainsCell = (h) => h.domains.map((d) => `<div class="fw-bold">${esc(d)}</div>`).join('');
 
-function listPage(el, { title, addLabel, items, head, row, onAdd, onEdit, endpoint, label }) {
-  el.innerHTML = header(title, `<button class="btn btn-primary" id="add"><i class="ti ti-plus me-1"></i>${addLabel}</button>`) + `
+function listPage(el, { title, addLabel, items, head, row, onAdd, onEdit, endpoint, label, importable }) {
+  el.innerHTML = header(title, `${importable ? `<button class="btn me-2" id="import"><i class="ti ti-file-import me-1"></i>${t('import.button')}</button>` : ''}<button class="btn btn-primary" id="add"><i class="ti ti-plus me-1"></i>${addLabel}</button>`) + `
     <div class="card">${items.length
       ? `<div class="table-responsive"><table class="table table-vcenter card-table table-stack"><thead><tr>${head.map((h) => `<th>${h}</th>`).join('')}<th class="w-1"></th></tr></thead><tbody>${items
           .map((h) => `<tr>${row(h)}<td class="text-nowrap"><button class="btn btn-sm btn-icon" title="${t('common.edit')}" data-edit="${h.id}"><i class="ti ti-pencil"></i></button> <button class="btn btn-sm btn-icon btn-outline-danger" title="${t('common.delete')}" data-del="${h.id}"><i class="ti ti-trash"></i></button></td></tr>`)
@@ -179,6 +179,7 @@ function listPage(el, { title, addLabel, items, head, row, onAdd, onEdit, endpoi
       : `<div class="empty"><p class="empty-title">${t('common.empty')}</p></div>`}</div>`;
   el.querySelectorAll('tbody tr').forEach((tr) => [...tr.children].forEach((td, i) => head[i] && td.setAttribute('data-label', head[i])));
   $('#add').onclick = () => onAdd();
+  if (importable) $('#import').onclick = importDialog;
   el.querySelectorAll('[data-edit]').forEach((b) => (b.onclick = () => onEdit(items.find((x) => x.id === b.dataset.edit))));
   el.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
     const h = items.find((x) => x.id === b.dataset.del);
@@ -190,6 +191,41 @@ function listPage(el, { title, addLabel, items, head, row, onAdd, onEdit, endpoi
     try { await run(api('PUT', `${endpoint}/${h.id}`, { ...h, enabled: c.checked })); } catch {}
     refresh();
   }));
+}
+
+// ---- Caddyfile import ----
+function importDialog() {
+  const form = modal(t('import.title'), `
+    <p class="text-secondary">${t('import.hint')}</p>
+    <textarea name="text" class="form-control font-monospace mb-2" rows="10" spellcheck="false" required></textarea>
+    <input type="file" class="form-control mb-3" id="impFile" aria-label="${t('import.file')}">
+    <div id="impResult"></div>`,
+    async (f) => {
+      const body = { text: f.text.value };
+      if (!f.dataset.ready) {
+        const r = await api('POST', '/api/import/caddyfile', body);
+        const list = (items, fn) => `<ul class="list-unstyled mb-3">${items.map(fn).join('')}</ul>`;
+        f.querySelector('#impResult').innerHTML =
+          `<h4>${t('import.willImport', { n: r.imported.length })}</h4>` +
+          (r.imported.length ? list(r.imported, (i) => `<li><span class="badge bg-blue-lt me-2">${t(`import.${i.kind}Kind`)}</span>${esc(i.label)}</li>`) : `<p class="text-secondary">${t('import.none')}</p>`) +
+          (r.skipped.length ? `<h4>${t('import.skipped', { n: r.skipped.length })}</h4>` + list(r.skipped, (i) => `<li class="text-warning"><i class="ti ti-alert-triangle me-1"></i>${esc(i.label)}: <span class="text-secondary">${esc(t(i.reason.key, i.reason.params))}</span></li>`) : '');
+        if (r.imported.length) {
+          f.dataset.ready = '1';
+          f.querySelector('.modal-footer .btn-primary').textContent = t('import.run', { n: r.imported.length });
+        }
+        throw Object.assign(new Error(), { silent: true });
+      }
+      const r = await api('POST', '/api/import/caddyfile', { ...body, apply: true });
+      toast(t('msg.imported', { n: r.imported.length }));
+    });
+  const btn = form.querySelector('.modal-footer .btn-primary');
+  btn.textContent = t('import.preview');
+  const reset = () => { delete form.dataset.ready; btn.textContent = t('import.preview'); };
+  form.text.oninput = reset;
+  form.querySelector('#impFile').onchange = async (e) => {
+    const file = e.target.files[0];
+    if (file) { form.text.value = await file.text(); reset(); }
+  };
 }
 
 // ---- form helpers ----
@@ -263,7 +299,7 @@ function proxy(el) {
     title: t('nav.proxy'), addLabel: t('proxy.add'), items: S.state.proxyHosts,
     head: [t('col.domains'), t('col.destination'), t('col.ssl'), t('col.auth'), t('col.enabled')],
     row: (h) => `<td>${domainsCell(h)}</td><td class="text-secondary">${esc(h.scheme)}://${esc(h.forwardHost)}:${h.forwardPort}</td><td>${tlsBadge(h)}</td><td>${h.hasAuth ? '<span class="badge bg-blue-lt">Basic</span>' : ''}${h.advSite || h.advProxy ? ` <span class="badge bg-purple-lt">${t('proxy.badgeAdvanced')}</span>` : ''}${h.hasAuth || h.advSite || h.advProxy ? '' : '<span class="text-secondary">-</span>'}</td><td>${toggle(h.enabled, h.id)}</td>`,
-    onAdd: () => edit(), onEdit: edit, endpoint: '/api/proxy-hosts', label: (h) => h.domains[0],
+    onAdd: () => edit(), onEdit: edit, endpoint: '/api/proxy-hosts', label: (h) => h.domains[0], importable: true,
   });
 }
 
@@ -283,7 +319,7 @@ function redirect(el) {
     title: t('nav.redirect'), addLabel: t('redirect.add'), items: S.state.redirectHosts,
     head: [t('col.domains'), t('col.redirectTo'), t('col.ssl'), t('col.enabled')],
     row: (h) => `<td>${domainsCell(h)}</td><td class="text-secondary">${esc(h.target)} <span class="badge bg-secondary-lt">${h.code}</span></td><td>${tlsBadge(h)}</td><td>${toggle(h.enabled, h.id)}</td>`,
-    onAdd: () => edit(), onEdit: edit, endpoint: '/api/redirect-hosts', label: (h) => h.domains[0],
+    onAdd: () => edit(), onEdit: edit, endpoint: '/api/redirect-hosts', label: (h) => h.domains[0], importable: true,
   });
 }
 
