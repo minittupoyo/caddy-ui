@@ -7,7 +7,7 @@
       "dependencies": {
         "@fontsource-variable/noto-sans-jp": "^5.3.2",
         "@tabler/core": "^1.8.1",
-        "@tabler/icons-webfont": "^3.55.0",
+        "@tabler/icons-webfont": "^3.56.0",
         "bcryptjs": "^3.0.3",
         "express": "^5.3.0",
       },
@@ -20,9 +20,9 @@
 
     "@tabler/core": ["@tabler/core@1.8.1", "", { "dependencies": { "@popperjs/core": "^2.11.8" }, "peerDependencies": { "vanilla-calendar-pro": "^3.3.2" }, "optionalPeers": ["vanilla-calendar-pro"] }, "sha512-pQeCKv8UhBGIcjwNIiARpWcrKyzt4CM/BFPpjjHWe5HZuGcdVcZKdEZmWeOD4RkZ9ghod4PRvKKeHzrBfXOnoQ=="],
 
-    "@tabler/icons": ["@tabler/icons@3.55.0", "", {}, "sha512-ngGMQcduaI9os/6YY7tcWaJamGBNSwZXdpPtfuqw+zV42//tb1JFMZNqJoFeXnLQU9EwHqX9UfR9vxUodNKZkg=="],
+    "@tabler/icons": ["@tabler/icons@3.56.0", "", {}, "sha512-kQ5lou/qy7PxE6DekLxGWC/DV9F2OXEwDBQ/RhSc7NbB/XvZijZBLFGLHvPJRcKabqjKgCkR3VhbasZe1eaM9w=="],
 
-    "@tabler/icons-webfont": ["@tabler/icons-webfont@3.55.0", "", { "dependencies": { "@tabler/icons": "3.55.0" } }, "sha512-NeEfNiKxkoAk3u+IylOO8W5iznTPImCWHTdvgxJXkQb6WFydKm7m9AlC1htkPZOaDKta1lZuZ3pEphCnxgggDw=="],
+    "@tabler/icons-webfont": ["@tabler/icons-webfont@3.56.0", "", { "dependencies": { "@tabler/icons": "3.56.0" } }, "sha512-JPgT+r9yXz+Tx3yoBD3RBJ8v0/MfZ6Nyng2gUWYZIOfFAF0DPKHwv90LP5CBnDYQ/fXMWDeDwGtPSXKlIfw/EA=="],
 
     "accepts": ["accepts@2.0.0", "", { "dependencies": { "mime-types": "^3.0.0", "negotiator": "^1.0.0" } }, "sha512-5cvg6CtKwfgdmVqY1WIiXKc3Q1bkRqGLi+2W/6ao+6Y7gu/RCwRuAhGEzh5B4KlszSuTLgZYuqFqo5bImjNKng=="],
 
