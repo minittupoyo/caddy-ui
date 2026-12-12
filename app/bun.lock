@@ -6,7 +6,7 @@
       "name": "caddy-ui",
       "dependencies": {
         "@fontsource-variable/noto-sans-jp": "^5.3.2",
-        "@tabler/core": "^1.8.1",
+        "@tabler/core": "^1.8.2",
         "@tabler/icons-webfont": "^3.55.0",
         "bcryptjs": "^3.0.3",
         "express": "^5.3.0",
@@ -18,7 +18,7 @@
 
     "@popperjs/core": ["@popperjs/core@2.11.8", "", {}, "sha512-P1st0aksCrn9sGZhp8GMYwBnQsbvAWsZAX44oXNNvLHGqAOcoVxmjZiohstwQ7SqKnbR47akdNi+uleWD8+g6A=="],
 
-    "@tabler/core": ["@tabler/core@1.8.1", "", { "dependencies": { "@popperjs/core": "^2.11.8" }, "peerDependencies": { "vanilla-calendar-pro": "^3.3.2" }, "optionalPeers": ["vanilla-calendar-pro"] }, "sha512-pQeCKv8UhBGIcjwNIiARpWcrKyzt4CM/BFPpjjHWe5HZuGcdVcZKdEZmWeOD4RkZ9ghod4PRvKKeHzrBfXOnoQ=="],
+    "@tabler/core": ["@tabler/core@1.8.2", "", { "dependencies": { "@popperjs/core": "^2.11.8" }, "peerDependencies": { "vanilla-calendar-pro": "^3.3.2" }, "optionalPeers": ["vanilla-calendar-pro"] }, "sha512-81QEqbxAVnUX/yr/uy8nmEPes1344uNDAg4c/vArQkSv3xBtmhasrn59KK+7DPxqdWLx1KwI3upSE9nZip0juA=="],
 
     "@tabler/icons": ["@tabler/icons@3.55.0", "", {}, "sha512-ngGMQcduaI9os/6YY7tcWaJamGBNSwZXdpPtfuqw+zV42//tb1JFMZNqJoFeXnLQU9EwHqX9UfR9vxUodNKZkg=="],
 
